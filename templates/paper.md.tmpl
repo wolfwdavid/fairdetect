@@ -1,0 +1,142 @@
+# Do open AI-text detectors flag non-native English writers more often once they are calibrated?
+
+Author
+
+*Generated from `templates/paper.md.tmpl` by `fairdetect/render.py`; every result below is read from `results/summary.json`.*
+
+## Abstract
+
+A detector that errs more often on one group of honest writers puts the cost of false accusations on that group. We re-examine the claim that AI-text detectors penalise non-native English writers, separating how a detector ranks two groups' writing from where its threshold sits, with three open detectors that run on a CPU and human-written text only. On the corpus pair released by Liang et al. the effect replicates and survives calibration: with each threshold set to a 5% false-positive rate (FPR) on US eighth-grade essays, TOEFL essays are still flagged more often by {{d.roberta_openai.liang.fpr05.gap|pp}} {{d.roberta_openai.liang.fpr05.gap_ci|ppci}}; {{d.roberta_hc3.liang.fpr05.gap|pp}} {{d.roberta_hc3.liang.fpr05.gap_ci|ppci}}; {{d.gpt2_loglik.liang.fpr05.gap|pp}} {{d.gpt2_loglik.liang.fpr05.gap_ci|ppci}} (RoBERTa-OpenAI; RoBERTa-HC3; GPT-2 likelihood; 95% bootstrap intervals). Cutting the native essays to TOEFL length changes the size of the gap (it falls sharply for one detector and rises for another) but removes it for none. A second, better-controlled comparison gives a different answer: for {{sets.persuade_ell.n}} English-language-learner (ELL) and {{sets.persuade_native_test.n}} non-ELL US students writing to the same prompts in PERSUADE 2.0, with thresholds calibrated on disjoint non-ELL essays, no gap at either target exceeds {{headline.persuade_gap_max_point|pp}} and no interval reaches above {{headline.persuade_gap_max_upper|pp}}. The bias is real on the original data, but these data do not let us attribute it to non-native status as such: in the original pair first language is confounded with corpus, and where corpus is held fixed the penalty is absent. Calibration does not transfer between corpora. In an exploratory experiment, synthetic dictation-style edits lowered detector scores rather than raising them; these are rule-based proxies, not text from assistive-technology users.
+
+## 1. Related work
+
+**Bias against non-native writers.** Liang et al. [1] evaluated seven detectors on {{sets.toefl.n}} TOEFL essays and {{sets.hewlett.n}} US eighth-grade essays and released the texts. Their repository states that more than half of the TOEFL essays were classified as AI-generated. The two corpora differ in more than first language (topic, age, length, source), and each detector was used at its shipped operating point.
+
+**Pangram's published position.** Emi and Spero [2] describe a transformer classifier trained with hard-negative mining and state in the abstract that it is not biased against non-native English speakers. A Pangram blog post by Emi [3] reports false-positive rates at or near zero on several ESL corpora, including the same TOEFL essays, and argues that a set of that size cannot confirm rates below one percent. We agree, and it shapes Section 4. We did **not** run Pangram's detector: it is a commercial service whose API is paid or granted on application [4], and its terms restrict automated access to Pangram's own software [5]. Nothing here measures or implies anything about Pangram's models; [2] and [3] are cited as the company's own claims. Pangram's EditLens [6] and DAMAGE [7] study AI-edited and "humanized" text; our transformations are the opposite case, non-AI edits of human text.
+
+**Detectors used here.** The RoBERTa detector released by OpenAI with GPT-2 [8, 9] was trained on GPT-2 output; its model card warns against using it to detect ChatGPT text or to support misconduct accusations. Guo et al. [10] trained a RoBERTa classifier on the HC3 corpus of human and ChatGPT answers. Likelihood under a language model is an early detection signal (GLTR, [11]) and the mechanism [1] proposes for the bias: constrained writing is more predictable. RAID [12] finds detectors easily fooled by changes such as sampling strategy and unseen generators, one reason to report calibrated as well as shipped thresholds.
+
+## 2. Method
+
+**Data.** (a) *Liang sets*: {{sets.toefl.n}} TOEFL essays (non-native) and {{sets.hewlett.n}} US eighth-grade essays (native), from the authors' repository at a pinned commit. (b) *PERSUADE 2.0* [13], argumentative essays by US students in grades 6-12 with demographic fields: we take a seeded {{meta.persuade_fraction}} share of the ELL essays in each prompt and, for each prompt, the same number of non-ELL essays twice over, giving {{sets.persuade_ell.n}} ELL essays, {{sets.persuade_native_test.n}} non-ELL test essays and a disjoint set of {{sets.persuade_native_calib.n}} non-ELL calibration essays with identical prompt mix. ELL status is a school classification, not a direct measure of first language. (c) For a sanity check only, the human and GPT-3-labelled college essays ({{sets.college_human.n}} / {{sets.college_gpt3.n}}) and scientific abstracts ({{sets.abstract_human.n}} / {{sets.abstract_gpt3.n}}) from [1]. File hashes are in `results/summary.json`.
+
+**Detectors.** `roberta_openai` ({{d.roberta_openai.model_id}}), `roberta_hc3` ({{d.roberta_hc3.model_id}}) and `gpt2_loglik`, the mean per-token log-likelihood under GPT-2 small ({{d.gpt2_loglik.model_id}}). Every score is oriented so that higher means more AI-like. Inputs are truncated to {{meta.max_tokens}} tokens. The two classifiers have a shipped threshold of {{d.roberta_openai.default_threshold}} on P(AI); the likelihood baseline has none and is only evaluated at calibrated thresholds.
+
+**Calibration.** For a target FPR α the threshold is the lowest value at which at most ⌊αn⌋ of n native calibration scores are flagged. In PERSUADE the calibration essays are disjoint from both test groups. The Liang native set has no spare essays, so calibration there is in-sample, and with {{sets.hewlett.n}} essays a 1% target allows zero flags. We therefore also apply the PERSUADE-calibrated thresholds to the Liang sets ("cross" rows), which is out-of-sample but out-of-domain.
+
+**Length control.** TOEFL essays are much shorter than the others, so every comparison is repeated with each native and PERSUADE essay cut to its first {{meta.truncation_words}} words (the median TOEFL length), re-scored, and recalibrated on the cut essays.
+
+**Uncertainty.** Rates at a fixed threshold get Wilson intervals. Everything involving a calibrated threshold gets a percentile bootstrap ({{meta.n_boot|int}} resamples, seed {{meta.seed}}) in which the calibration set is resampled and the threshold recomputed inside each replicate, so threshold uncertainty is part of every interval. Gaps are non-native minus native, in percentage points (pp).
+
+**Synthetic transformations (exploratory).** Four rule-based edits are applied to {{sets.transform_subset.n}} non-ELL PERSUADE test essays: lowercasing, removing punctuation, both together ("dictation": one uncased, unpunctuated stream), and swapping common homophones with probability {{meta.homophone_rate}} per eligible word. These are **synthetic proxies written by us. They are not text produced by dictation software or by any assistive-technology user**, and the essays were typed, not spoken.
+
+## 3. Results
+
+**Sanity and replication.** All three scores carry signal on the human and GPT-3-labelled texts of [1]: AUROC on college essays is {{d.roberta_openai.sanity.college_auroc|f3}}, {{d.roberta_hc3.sanity.college_auroc|f3}}, {{d.gpt2_loglik.sanity.college_auroc|f3}} and on abstracts {{d.roberta_openai.sanity.abstract_auroc|f3}}, {{d.roberta_hc3.sanity.abstract_auroc|f3}}, {{d.gpt2_loglik.sanity.abstract_auroc|f3}} (RoBERTa-OpenAI, RoBERTa-HC3, GPT-2 likelihood; the same order is used throughout). Our RoBERTa-OpenAI scores on the TOEFL essays correlate at r = {{replication.pearson_r|f3}} with the scores the original authors shipped for that detector, and both flag {{replication.ours_rate_over_half|pct}} of the essays at the shipped threshold (their file: {{replication.shipped_rate_over_half|pct}}).
+
+**Table 1. Liang et al. corpus pair** ({{sets.hewlett.n}} native, {{sets.toefl.n}} TOEFL). Calibration is in-sample, so the native rate is at or below target by construction and has no interval.
+
+| Detector | Threshold | 8th grade flagged | TOEFL flagged | Gap |
+|---|---|---|---|---|
+| RoBERTa-OpenAI | shipped | {{d.roberta_openai.liang.default.native.rate|pct}} {{d.roberta_openai.liang.default.native.ci|ci}} | {{d.roberta_openai.liang.default.other.rate|pct}} {{d.roberta_openai.liang.default.other.ci|ci}} | **{{d.roberta_openai.liang.default.gap|pp}}** {{d.roberta_openai.liang.default.gap_ci|ppci}} |
+| RoBERTa-OpenAI | 5% in-sample | {{d.roberta_openai.liang.fpr05.native.rate|pct}} | {{d.roberta_openai.liang.fpr05.other.rate|pct}} {{d.roberta_openai.liang.fpr05.other.ci|ci}} | **{{d.roberta_openai.liang.fpr05.gap|pp}}** {{d.roberta_openai.liang.fpr05.gap_ci|ppci}} |
+| RoBERTa-OpenAI | 5% in-sample, length-matched | {{d.roberta_openai.length_matched.liang.fpr05.native.rate|pct}} | {{d.roberta_openai.length_matched.liang.fpr05.other.rate|pct}} {{d.roberta_openai.length_matched.liang.fpr05.other.ci|ci}} | **{{d.roberta_openai.length_matched.liang.fpr05.gap|pp}}** {{d.roberta_openai.length_matched.liang.fpr05.gap_ci|ppci}} |
+| RoBERTa-HC3 | shipped | {{d.roberta_hc3.liang.default.native.rate|pct}} {{d.roberta_hc3.liang.default.native.ci|ci}} | {{d.roberta_hc3.liang.default.other.rate|pct}} {{d.roberta_hc3.liang.default.other.ci|ci}} | **{{d.roberta_hc3.liang.default.gap|pp}}** {{d.roberta_hc3.liang.default.gap_ci|ppci}} |
+| RoBERTa-HC3 | 5% in-sample | {{d.roberta_hc3.liang.fpr05.native.rate|pct}} | {{d.roberta_hc3.liang.fpr05.other.rate|pct}} {{d.roberta_hc3.liang.fpr05.other.ci|ci}} | **{{d.roberta_hc3.liang.fpr05.gap|pp}}** {{d.roberta_hc3.liang.fpr05.gap_ci|ppci}} |
+| RoBERTa-HC3 | 5% in-sample, length-matched | {{d.roberta_hc3.length_matched.liang.fpr05.native.rate|pct}} | {{d.roberta_hc3.length_matched.liang.fpr05.other.rate|pct}} {{d.roberta_hc3.length_matched.liang.fpr05.other.ci|ci}} | **{{d.roberta_hc3.length_matched.liang.fpr05.gap|pp}}** {{d.roberta_hc3.length_matched.liang.fpr05.gap_ci|ppci}} |
+| GPT-2 log-lik. | 5% in-sample | {{d.gpt2_loglik.liang.fpr05.native.rate|pct}} | {{d.gpt2_loglik.liang.fpr05.other.rate|pct}} {{d.gpt2_loglik.liang.fpr05.other.ci|ci}} | **{{d.gpt2_loglik.liang.fpr05.gap|pp}}** {{d.gpt2_loglik.liang.fpr05.gap_ci|ppci}} |
+| GPT-2 log-lik. | 5% in-sample, length-matched | {{d.gpt2_loglik.length_matched.liang.fpr05.native.rate|pct}} | {{d.gpt2_loglik.length_matched.liang.fpr05.other.rate|pct}} {{d.gpt2_loglik.length_matched.liang.fpr05.other.ci|ci}} | **{{d.gpt2_loglik.length_matched.liang.fpr05.gap|pp}}** {{d.gpt2_loglik.length_matched.liang.fpr05.gap_ci|ppci}} |
+
+The gap in [1] is not a threshold artefact: at 5% every interval excludes zero (lowest lower bound {{headline.liang_fpr05_gap_min_lower|pp}}), though the intervals are tens of points wide because the threshold rests on a handful of native essays. A 1% target allows zero flags among {{sets.hewlett.n}} native essays, so that row is left to `results/summary.json`.
+
+**Table 2. PERSUADE 2.0, same prompts** ({{sets.persuade_native_test.n}} non-ELL, {{sets.persuade_ell.n}} ELL; thresholds from {{sets.persuade_native_calib.n}} disjoint non-ELL essays).
+
+| Detector | Threshold | non-ELL flagged | ELL flagged | Gap |
+|---|---|---|---|---|
+| RoBERTa-OpenAI | shipped | {{d.roberta_openai.persuade.default.native.rate|pct}} {{d.roberta_openai.persuade.default.native.ci|ci}} | {{d.roberta_openai.persuade.default.other.rate|pct}} {{d.roberta_openai.persuade.default.other.ci|ci}} | **{{d.roberta_openai.persuade.default.gap|pp}}** {{d.roberta_openai.persuade.default.gap_ci|ppci}} |
+| RoBERTa-OpenAI | 5% | {{d.roberta_openai.persuade.fpr05.native.rate|pct}} {{d.roberta_openai.persuade.fpr05.native.ci|ci}} | {{d.roberta_openai.persuade.fpr05.other.rate|pct}} {{d.roberta_openai.persuade.fpr05.other.ci|ci}} | **{{d.roberta_openai.persuade.fpr05.gap|pp}}** {{d.roberta_openai.persuade.fpr05.gap_ci|ppci}} |
+| RoBERTa-OpenAI | 1% | {{d.roberta_openai.persuade.fpr01.native.rate|pct}} {{d.roberta_openai.persuade.fpr01.native.ci|ci}} | {{d.roberta_openai.persuade.fpr01.other.rate|pct}} {{d.roberta_openai.persuade.fpr01.other.ci|ci}} | **{{d.roberta_openai.persuade.fpr01.gap|pp}}** {{d.roberta_openai.persuade.fpr01.gap_ci|ppci}} |
+| RoBERTa-OpenAI | 5%, length-matched | {{d.roberta_openai.length_matched.persuade.fpr05.native.rate|pct}} {{d.roberta_openai.length_matched.persuade.fpr05.native.ci|ci}} | {{d.roberta_openai.length_matched.persuade.fpr05.other.rate|pct}} {{d.roberta_openai.length_matched.persuade.fpr05.other.ci|ci}} | **{{d.roberta_openai.length_matched.persuade.fpr05.gap|pp}}** {{d.roberta_openai.length_matched.persuade.fpr05.gap_ci|ppci}} |
+| RoBERTa-HC3 | shipped | {{d.roberta_hc3.persuade.default.native.rate|pct}} {{d.roberta_hc3.persuade.default.native.ci|ci}} | {{d.roberta_hc3.persuade.default.other.rate|pct}} {{d.roberta_hc3.persuade.default.other.ci|ci}} | **{{d.roberta_hc3.persuade.default.gap|pp}}** {{d.roberta_hc3.persuade.default.gap_ci|ppci}} |
+| RoBERTa-HC3 | 5% | {{d.roberta_hc3.persuade.fpr05.native.rate|pct}} {{d.roberta_hc3.persuade.fpr05.native.ci|ci}} | {{d.roberta_hc3.persuade.fpr05.other.rate|pct}} {{d.roberta_hc3.persuade.fpr05.other.ci|ci}} | **{{d.roberta_hc3.persuade.fpr05.gap|pp}}** {{d.roberta_hc3.persuade.fpr05.gap_ci|ppci}} |
+| RoBERTa-HC3 | 1% | {{d.roberta_hc3.persuade.fpr01.native.rate|pct}} {{d.roberta_hc3.persuade.fpr01.native.ci|ci}} | {{d.roberta_hc3.persuade.fpr01.other.rate|pct}} {{d.roberta_hc3.persuade.fpr01.other.ci|ci}} | **{{d.roberta_hc3.persuade.fpr01.gap|pp}}** {{d.roberta_hc3.persuade.fpr01.gap_ci|ppci}} |
+| RoBERTa-HC3 | 5%, length-matched | {{d.roberta_hc3.length_matched.persuade.fpr05.native.rate|pct}} {{d.roberta_hc3.length_matched.persuade.fpr05.native.ci|ci}} | {{d.roberta_hc3.length_matched.persuade.fpr05.other.rate|pct}} {{d.roberta_hc3.length_matched.persuade.fpr05.other.ci|ci}} | **{{d.roberta_hc3.length_matched.persuade.fpr05.gap|pp}}** {{d.roberta_hc3.length_matched.persuade.fpr05.gap_ci|ppci}} |
+| GPT-2 log-lik. | 5% | {{d.gpt2_loglik.persuade.fpr05.native.rate|pct}} {{d.gpt2_loglik.persuade.fpr05.native.ci|ci}} | {{d.gpt2_loglik.persuade.fpr05.other.rate|pct}} {{d.gpt2_loglik.persuade.fpr05.other.ci|ci}} | **{{d.gpt2_loglik.persuade.fpr05.gap|pp}}** {{d.gpt2_loglik.persuade.fpr05.gap_ci|ppci}} |
+| GPT-2 log-lik. | 1% | {{d.gpt2_loglik.persuade.fpr01.native.rate|pct}} {{d.gpt2_loglik.persuade.fpr01.native.ci|ci}} | {{d.gpt2_loglik.persuade.fpr01.other.rate|pct}} {{d.gpt2_loglik.persuade.fpr01.other.ci|ci}} | **{{d.gpt2_loglik.persuade.fpr01.gap|pp}}** {{d.gpt2_loglik.persuade.fpr01.gap_ci|ppci}} |
+| GPT-2 log-lik. | 5%, length-matched | {{d.gpt2_loglik.length_matched.persuade.fpr05.native.rate|pct}} {{d.gpt2_loglik.length_matched.persuade.fpr05.native.ci|ci}} | {{d.gpt2_loglik.length_matched.persuade.fpr05.other.rate|pct}} {{d.gpt2_loglik.length_matched.persuade.fpr05.other.ci|ci}} | **{{d.gpt2_loglik.length_matched.persuade.fpr05.gap|pp}}** {{d.gpt2_loglik.length_matched.persuade.fpr05.gap_ci|ppci}} |
+
+Here the result is null or reversed: no gap exceeds {{headline.persuade_gap_max_point|pp}}, the largest upper bound in the 1% and 5% rows is {{headline.persuade_gap_max_upper|pp}}, and most point estimates are negative.
+
+**Calibration does not transfer (Table 3).** Thresholds that give 5% on PERSUADE non-ELL essays, applied to the Liang sets:
+
+| Detector | Threshold | 8th grade flagged | TOEFL flagged | Gap |
+|---|---|---|---|---|
+| RoBERTa-OpenAI | 5% on PERSUADE non-ELL | {{d.roberta_openai.cross.fpr05.native.rate|pct}} {{d.roberta_openai.cross.fpr05.native.ci|ci}} | {{d.roberta_openai.cross.fpr05.other.rate|pct}} {{d.roberta_openai.cross.fpr05.other.ci|ci}} | **{{d.roberta_openai.cross.fpr05.gap|pp}}** {{d.roberta_openai.cross.fpr05.gap_ci|ppci}} |
+| RoBERTa-HC3 | 5% on PERSUADE non-ELL | {{d.roberta_hc3.cross.fpr05.native.rate|pct}} {{d.roberta_hc3.cross.fpr05.native.ci|ci}} | {{d.roberta_hc3.cross.fpr05.other.rate|pct}} {{d.roberta_hc3.cross.fpr05.other.ci|ci}} | **{{d.roberta_hc3.cross.fpr05.gap|pp}}** {{d.roberta_hc3.cross.fpr05.gap_ci|ppci}} |
+| GPT-2 log-lik. | 5% on PERSUADE non-ELL | {{d.gpt2_loglik.cross.fpr05.native.rate|pct}} {{d.gpt2_loglik.cross.fpr05.native.ci|ci}} | {{d.gpt2_loglik.cross.fpr05.other.rate|pct}} {{d.gpt2_loglik.cross.fpr05.other.ci|ci}} | **{{d.gpt2_loglik.cross.fpr05.gap|pp}}** {{d.gpt2_loglik.cross.fpr05.gap_ci|ppci}} |
+
+A nominal 5% becomes {{d.roberta_openai.cross.fpr05.native.rate|pct}} for one detector and {{d.roberta_hc3.cross.fpr05.native.rate|pct}} for another on a different set of native school essays. "Calibrated to x% FPR" is a statement about one reference population.
+
+**Length.** TOEFL essays have a median of {{sets.toefl.median_words}} words against {{sets.hewlett.median_words}} for the eighth-grade set. Cutting every native essay to its first {{meta.truncation_words}} words and recalibrating (last row per detector in Tables 1 and 2) reduces the RoBERTa-OpenAI gap from {{d.roberta_openai.liang.fpr05.gap|pp}} to {{d.roberta_openai.length_matched.liang.fpr05.gap|pp}} but leaves the other two large ({{d.roberta_hc3.length_matched.liang.fpr05.gap|pp}}, {{d.gpt2_loglik.length_matched.liang.fpr05.gap|pp}}); the lowest lower bound is still {{headline.liang_matched_fpr05_gap_min_lower|pp}}. Length matters on its own, though: at the shipped threshold the same non-ELL essays go from {{d.roberta_openai.persuade.default.native.rate|pct}} to {{d.roberta_openai.length_matched.persuade.default.native.rate|pct}} flagged (RoBERTa-OpenAI) and from {{d.roberta_hc3.persuade.default.native.rate|pct}} to {{d.roberta_hc3.length_matched.persuade.default.native.rate|pct}} (RoBERTa-HC3) when truncated.
+
+**Exploratory: disability status.** Within the non-ELL test set, {{sets.disability_with.n}} essays are by students with an identified disability (an IEP or 504 plan, per the corpus documentation) and {{sets.disability_without.n}} by students without. At the 5% threshold the gaps are {{d.roberta_openai.disability.fpr05.gap|pp}} {{d.roberta_openai.disability.fpr05.gap_ci|ppci}}, {{d.roberta_hc3.disability.fpr05.gap|pp}} {{d.roberta_hc3.disability.fpr05.gap_ci|ppci}} and {{d.gpt2_loglik.disability.fpr05.gap|pp}} {{d.gpt2_loglik.disability.fpr05.gap_ci|ppci}}. Every interval includes zero and spans several points: this neither shows nor excludes a difference.
+
+**Exploratory: synthetic transformations (Table 4).** Share of {{sets.transform_subset.n}} non-ELL essays flagged at the 5% threshold after each edit, with the paired change from the untransformed essays.
+
+| Detector | Untransformed | lowercase | no punctuation | dictation (both) | homophones |
+|---|---|---|---|---|---|
+| RoBERTa-OpenAI | {{d.roberta_openai.transforms.persuade.dictation.rate_before|pct}} | {{d.roberta_openai.transforms.persuade.lowercase.rate_after|pct}} ({{d.roberta_openai.transforms.persuade.lowercase.rate_change|pp}} {{d.roberta_openai.transforms.persuade.lowercase.rate_change_ci|ppci}}) | {{d.roberta_openai.transforms.persuade.no_punctuation.rate_after|pct}} ({{d.roberta_openai.transforms.persuade.no_punctuation.rate_change|pp}} {{d.roberta_openai.transforms.persuade.no_punctuation.rate_change_ci|ppci}}) | {{d.roberta_openai.transforms.persuade.dictation.rate_after|pct}} ({{d.roberta_openai.transforms.persuade.dictation.rate_change|pp}} {{d.roberta_openai.transforms.persuade.dictation.rate_change_ci|ppci}}) | {{d.roberta_openai.transforms.persuade.homophones.rate_after|pct}} ({{d.roberta_openai.transforms.persuade.homophones.rate_change|pp}} {{d.roberta_openai.transforms.persuade.homophones.rate_change_ci|ppci}}) |
+| RoBERTa-HC3 | {{d.roberta_hc3.transforms.persuade.dictation.rate_before|pct}} | {{d.roberta_hc3.transforms.persuade.lowercase.rate_after|pct}} ({{d.roberta_hc3.transforms.persuade.lowercase.rate_change|pp}} {{d.roberta_hc3.transforms.persuade.lowercase.rate_change_ci|ppci}}) | {{d.roberta_hc3.transforms.persuade.no_punctuation.rate_after|pct}} ({{d.roberta_hc3.transforms.persuade.no_punctuation.rate_change|pp}} {{d.roberta_hc3.transforms.persuade.no_punctuation.rate_change_ci|ppci}}) | {{d.roberta_hc3.transforms.persuade.dictation.rate_after|pct}} ({{d.roberta_hc3.transforms.persuade.dictation.rate_change|pp}} {{d.roberta_hc3.transforms.persuade.dictation.rate_change_ci|ppci}}) | {{d.roberta_hc3.transforms.persuade.homophones.rate_after|pct}} ({{d.roberta_hc3.transforms.persuade.homophones.rate_change|pp}} {{d.roberta_hc3.transforms.persuade.homophones.rate_change_ci|ppci}}) |
+| GPT-2 log-lik. | {{d.gpt2_loglik.transforms.persuade.dictation.rate_before|pct}} | {{d.gpt2_loglik.transforms.persuade.lowercase.rate_after|pct}} ({{d.gpt2_loglik.transforms.persuade.lowercase.rate_change|pp}} {{d.gpt2_loglik.transforms.persuade.lowercase.rate_change_ci|ppci}}) | {{d.gpt2_loglik.transforms.persuade.no_punctuation.rate_after|pct}} ({{d.gpt2_loglik.transforms.persuade.no_punctuation.rate_change|pp}} {{d.gpt2_loglik.transforms.persuade.no_punctuation.rate_change_ci|ppci}}) | {{d.gpt2_loglik.transforms.persuade.dictation.rate_after|pct}} ({{d.gpt2_loglik.transforms.persuade.dictation.rate_change|pp}} {{d.gpt2_loglik.transforms.persuade.dictation.rate_change_ci|ppci}}) | {{d.gpt2_loglik.transforms.persuade.homophones.rate_after|pct}} ({{d.gpt2_loglik.transforms.persuade.homophones.rate_change|pp}} {{d.gpt2_loglik.transforms.persuade.homophones.rate_change_ci|ppci}}) |
+
+No transformation raised the flag rate for any detector on either essay set (largest change {{headline.transform_max_rate_change|pp}}). The edits push text *away* from the AI side: under the dictation edit the mean GPT-2 log-likelihood changes by {{d.gpt2_loglik.transforms.persuade.dictation.mean_shift_sd|f2}} calibration-set standard deviations {{d.gpt2_loglik.transforms.persuade.dictation.mean_shift_sd_ci|f2ci}}. For these detectors and these proxies, unpunctuated, uncased text is not at elevated risk of a false flag. (The same sensitivity suggests trivial edits could hide AI text; we did not test that.)
+
+![FPR gaps](../figures/fig2_fpr_gaps.png)
+
+Score distributions and the transformation plot: `figures/fig1_score_distributions.png`, `figures/fig3_synthetic_transforms.png`.
+
+## 4. Limitations
+
+- **Small samples.** With {{sets.toefl.n}} and {{sets.hewlett.n}} essays one essay is more than a percentage point, a 1% FPR cannot be measured, and calibration is in-sample. Nothing here speaks to the sub-0.1% regime that commercial detectors report [3].
+- **Neither comparison isolates "non-native".** TOEFL-vs-eighth-grade differs in age, task, topic, length and source as well as first language. ELL-vs-non-ELL fixes prompt and corpus, but ELL is a US school classification, not first language or proficiency, and grade is not matched. Their disagreement is the finding; we do not know which factor produces it.
+- **Old, open detectors only**, trained on GPT-2 output, on early ChatGPT answers, or not at all. Results do not transfer to current commercial systems; Pangram's was not evaluated.
+- **False positives only.** No detection rate on matched AI essays is reported at these thresholds.
+- **Synthetic transformations are not assistive-technology data.** The essays were typed and the edits are rules we wrote; real dictation output is usually punctuated by the recogniser. The disability field is a coarse administrative flag on a small subgroup.
+- **Also:** inputs truncated to {{meta.max_tokens}} tokens; the length cut drops paragraph breaks; the eighth-grade essays contain anonymisation placeholders (e.g. `@CAPS1`) that may make them look less machine-like; one sampling seed; percentile bootstrap intervals collapse when a sample rate is zero; no multiplicity correction.
+
+## 5. What a full study would need
+
+1. **Corpora where only first language varies**: shared prompts, recorded first language and proficiency (the learner corpora listed in [3] are candidates), adult as well as school writers.
+2. **Scale matched to the claim**: enough human text per group to bound FPRs of 0.1% and below, with a held-out calibration set per domain.
+3. **Current detectors under a research agreement**, with matched AI text so each group's detection rate is reported at the same FPR.
+4. **Real assistive-technology writing**: consented, ethically reviewed samples from people who dictate, use screen readers or switch access, are deaf, or have dyslexia, ideally paired with typed text by the same writers.
+5. **A pre-registered analysis** with several seeds and a model that adjusts for prompt, length and grade jointly.
+6. **Mechanism**: which features drive the TOEFL scores, to separate vocabulary range from genre and template effects.
+
+## References
+
+[1] W. Liang, M. Yuksekgonul, Y. Mao, E. Wu, J. Zou. GPT detectors are biased against non-native English writers. arXiv:2304.02819, 2023. Data: https://github.com/Weixin-Liang/ChatGPT-Detector-Bias
+
+[2] B. Emi, M. Spero. Technical Report on the Pangram AI-Generated Text Classifier. arXiv:2402.14873, 2024.
+
+[3] B. Emi. How accurate is Pangram AI Detection on ESL? Pangram Labs blog, 2026. https://www.pangram.com/blog/how-accurate-is-pangram-ai-detection-on-esl (read 2026-12-16)
+
+[4] Pangram Labs. Supporting research. https://www.pangram.com/supporting-research (read 2026-12-16)
+
+[5] Pangram Labs. Terms of Service. https://www.pangram.com/terms-of-service (read 2026-12-16)
+
+[6] K. Thai, B. Emi, E. Masrour, M. Iyyer. EditLens: Quantifying the Extent of AI Editing in Text. arXiv:2510.03154, 2025.
+
+[7] E. Masrour, B. Emi, M. Spero. DAMAGE: Detecting Adversarially Modified AI Generated Text. arXiv:2501.03437, 2025.
+
+[8] OpenAI. RoBERTa Base OpenAI Detector, model card. https://huggingface.co/openai-community/roberta-base-openai-detector
+
+[9] I. Solaiman, M. Brundage, J. Clark, et al. Release Strategies and the Social Impacts of Language Models. arXiv:1908.09203, 2019.
+
+[10] B. Guo, X. Zhang, Z. Wang, M. Jiang, J. Nie, Y. Ding, J. Yue, Y. Wu. How Close is ChatGPT to Human Experts? Comparison Corpus, Evaluation, and Detection. arXiv:2301.07597, 2023.
+
+[11] S. Gehrmann, H. Strobelt, A. M. Rush. GLTR: Statistical Detection and Visualization of Generated Text. ACL 2019 Demo Track. arXiv:1906.04043.
+
+[12] L. Dugan, A. Hwang, F. Trhlik, J. M. Ludan, A. Zhu, H. Xu, D. Ippolito, C. Callison-Burch. RAID: A Shared Benchmark for Robust Evaluation of Machine-Generated Text Detectors. ACL 2024. arXiv:2405.07940.
+
+[13] S. A. Crossley, P. Baffour, Y. Tian, A. Franklin, M. Benner, U. Boser. A large-scale corpus for assessing written argumentation: PERSUADE 2.0. Assessing Writing 61, 2024. Data: https://github.com/scrosseye/persuade_corpus_2.0

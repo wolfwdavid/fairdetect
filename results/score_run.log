@@ -1,0 +1,8 @@
+# pass 1: originals and synthetic transformations
+roberta_openai: 3720 texts in 1911s
+roberta_hc3: 3720 texts in 1500s
+gpt2_loglik: 3720 texts in 2097s
+# pass 2: length-matched texts added (earlier scores reused)
+roberta_openai: 2086 new texts in 152s
+roberta_hc3: 2086 new texts in 153s
+gpt2_loglik: 2086 new texts in 289s
